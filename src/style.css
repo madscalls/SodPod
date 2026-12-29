@@ -1,0 +1,6 @@
+html, body { margin: 0; height: 100%; overflow: hidden; background: #eef0ea; font-family: Inter, system-ui, sans-serif; color: #1f2a1f; }
+canvas { display: block; }
+#ui { position: fixed; top: 16px; left: 16px; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+#ui h1 { margin: 0 12px 0 0; font-size: 26px; font-weight: 800; }
+#ui p { width: 100%; margin: 4px 0 0; font-size: 13px; }
+#ui button { min-height: 44px; padding: 0 16px; border: 2px solid #1f2a1f; border-radius: 999px; background: #fbf9f2; font: 600 14px Inter, system-ui, sans-serif; box-shadow: 2px 2px 0 #1f2a1f; cursor: pointer; }
