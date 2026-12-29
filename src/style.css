@@ -46,9 +46,12 @@ button[aria-pressed='true'] { background: var(--accent); box-shadow: 2px 2px 0 v
 .dot { width: 18px; height: 18px; border-radius: 999px; border: 2px solid var(--ink); flex: none; }
 
 .shape-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.shape-list li { display: flex; gap: 6px; }
 .shape-list button { width: 100%; min-height: 44px; padding: 6px 12px; border: 2px solid var(--ink); border-radius: 10px; background: var(--paper);
   display: flex; align-items: center; justify-content: space-between; gap: 8px; text-align: left; font-size: 13px; font-weight: 600; }
 .shape-list button[aria-pressed='true'] { background: #f6e2d2; box-shadow: none; }
+.shape-list button.x { width: 44px; flex: none; justify-content: center; padding: 0; color: var(--cut-ink); border-color: var(--cut-ink); }
+.shape-list button.x:hover { background: var(--cut); }
 .tag { font-size: 12px; font-weight: 600; padding: 2px 8px; border-radius: 999px; border: 1.5px solid var(--ink); }
 .tag.add { background: var(--add); } .tag.cut { background: var(--cut); }
 
@@ -81,3 +84,17 @@ input[type='range'] { accent-color: var(--ink); width: 100%; }
 .hint { position: absolute; left: 12px; bottom: 12px; padding: 6px 12px; border-radius: 999px; background: var(--paper); border: 2px solid var(--ink); font-size: 13px; font-weight: 600; pointer-events: none; }
 .counts { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
 .counts li { display: flex; justify-content: space-between; }
+
+.tools { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
+.tools button { min-height: 56px; border: 2px solid var(--ink); border-radius: 12px; background: var(--paper);
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; font-size: 12px; font-weight: 700; }
+.tools button[data-id='remove'][aria-pressed='true'] { background: var(--cut); }
+.tools button[data-id='move'][aria-pressed='true'] { background: #bcd6f0; }
+.tools button[data-id='view'][aria-pressed='true'] { background: #e6e2d6; }
+.group-label { font-size: 12px; font-weight: 700; color: var(--muted); text-transform: uppercase; letter-spacing: 0.06em; margin-top: 2px; }
+
+/* keep the garden in view while the long plant list scrolls */
+@media (min-width: 900px) {
+  #plant-screen .stage-col { position: sticky; top: 16px; }
+  .view { height: min(640px, calc(100vh - 40px)); }
+}

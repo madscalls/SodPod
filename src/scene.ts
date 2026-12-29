@@ -9,10 +9,18 @@ import { buildSodBlock, type SodBlock } from './sodBlock';
 
 const reduceMotion = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
-export interface Pick { kind: 'ground'; x: number; y: number }
-export interface PickPlant { kind: 'plant'; id: number }
+export type Tool = 'view' | 'plant' | 'move' | 'remove';
 
-/** The 3D view: the sod block, the plants on it, the camera and the light. */
+const RING_COLORS: Record<Tool, string> = { view: '#ffffff', plant: '#FFF6DE', move: '#2F6FB0', remove: '#C8442A' };
+const PAINT_SPACING = 0.9; // feet between plants while dragging the plant brush
+
+/**
+ * The 3D view: the sod block, the plants on it, the camera and the light.
+ *
+ * Camera and tools never fight over the mouse: the left button only orbits in
+ * the View tool. In Plant, Move and Remove it acts on the garden, and the
+ * camera moves with the right button (or two fingers) and the scroll wheel.
+ */
 export class Garden3D {
   readonly renderer: THREE.WebGLRenderer;
   private scene = new THREE.Scene();
@@ -21,23 +29,39 @@ export class Garden3D {
   private sun = new THREE.DirectionalLight(PALETTE.day.sun, PALETTE.day.sunI);
   private hemi = new THREE.HemisphereLight(PALETTE.day.hemiSky, PALETTE.day.hemiGround, PALETTE.day.hemiI);
   private block: SodBlock | null = null;
+  private bed: Bed | null = null;
   private plantRoot = new THREE.Group();
   private plantObjs = new Map<number, THREE.Group>();
   private fireflies: THREE.Points;
+  private ring: THREE.Mesh;
   private night = false;
   private active = false;
+  private tool: Tool = 'plant';
+  private brushRadius = 0.4;
   private ray = new THREE.Raycaster();
-  onPick: (p: Pick | PickPlant) => void = () => {};
+  private ground = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
+  private gesture: { kind: 'paint' | 'erase' | 'drag'; id?: number; last?: { x: number; y: number } } | null = null;
+
+  onPlantAt: (x: number, y: number) => void = () => {};
+  onRemove: (id: number) => void = () => {};
+  onMove: (id: number, x: number, y: number) => void = () => {};
 
   constructor(private host: HTMLElement) {
     this.renderer = new THREE.WebGLRenderer({ antialias: true });
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
+    this.renderer.toneMapping = THREE.NeutralToneMapping;
+    this.renderer.shadowMap.enabled = true;
+    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     host.prepend(this.renderer.domElement);
     this.scene.background = new THREE.Color(PALETTE.day.sky);
     this.scene.fog = new THREE.Fog(PALETTE.day.sky, 60, 140);
     this.sun.position.set(-14, 22, 12);
-    this.scene.add(this.sun, this.hemi, this.plantRoot);
+    this.sun.castShadow = true;
+    this.sun.shadow.mapSize.set(2048, 2048);
+    this.sun.shadow.radius = 6;
+    this.sun.shadow.bias = -0.0008;
+    this.scene.add(this.sun, this.sun.target, this.hemi, this.plantRoot);
 
     this.controls = new OrbitControls(this.camera, this.renderer.domElement);
     this.controls.enableDamping = true;
@@ -45,31 +69,41 @@ export class Garden3D {
     this.controls.minDistance = 6;
     this.controls.maxDistance = 90;
     this.controls.autoRotateSpeed = 0.8;
+    this.controls.enablePan = false;
 
     this.fireflies = makeFireflies();
     this.scene.add(this.fireflies);
 
+    // the hover ring: shows where a plant will land, or which plant you're about to move or pull
+    this.ring = new THREE.Mesh(
+      new THREE.RingGeometry(0.82, 1, 48).rotateX(-Math.PI / 2),
+      new THREE.MeshBasicMaterial({ color: RING_COLORS.plant, transparent: true, opacity: 0.9, depthTest: false }),
+    );
+    this.ring.renderOrder = 10;
+    this.ring.visible = false;
+    this.scene.add(this.ring);
+
     new ResizeObserver(() => this.resize()).observe(host);
     this.resize();
-
-    // A click is a press and release without much movement; anything else is a camera drag.
-    let down = { x: 0, y: 0 };
-    const el = this.renderer.domElement;
-    el.addEventListener('pointerdown', (e) => (down = { x: e.clientX, y: e.clientY }));
-    el.addEventListener('pointerup', (e) => {
-      if (Math.hypot(e.clientX - down.x, e.clientY - down.y) > 5) return;
-      const r = el.getBoundingClientRect();
-      this.ray.setFromCamera(new THREE.Vector2(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1), this.camera);
-      const plantHit = this.ray.intersectObject(this.plantRoot, true)[0];
-      if (plantHit && plantHit.object.userData.plantId != null) { this.onPick({ kind: 'plant', id: plantHit.object.userData.plantId }); return; }
-      const groundHit = this.block && this.ray.intersectObject(this.block.top)[0];
-      if (groundHit && this.block) this.onPick({ kind: 'ground', ...this.block.toPlan(groundHit.point) });
-    });
-
+    this.wirePointer();
+    this.setTool('plant');
     this.renderer.setAnimationLoop((t) => this.frame(t));
   }
 
   setActive(on: boolean) { this.active = on; if (on) this.resize(); }
+
+  setTool(tool: Tool) {
+    this.tool = tool;
+    const NONE = -1 as unknown as THREE.MOUSE; // OrbitControls ignores buttons mapped to an unknown action
+    this.controls.mouseButtons = { LEFT: tool === 'view' ? THREE.MOUSE.ROTATE : NONE, MIDDLE: THREE.MOUSE.DOLLY, RIGHT: THREE.MOUSE.ROTATE };
+    this.controls.touches = { ONE: tool === 'view' ? THREE.TOUCH.ROTATE : (-1 as unknown as THREE.TOUCH), TWO: THREE.TOUCH.DOLLY_ROTATE };
+    (this.ring.material as THREE.MeshBasicMaterial).color.set(RING_COLORS[tool]);
+    this.ring.visible = false;
+    this.renderer.domElement.style.cursor = tool === 'view' ? 'grab' : tool === 'plant' ? 'crosshair' : 'default';
+  }
+
+  /** How big the plant brush is, so the ring previews a batch. */
+  setBrush(count: number) { this.brushRadius = count === 1 ? 0.4 : Math.sqrt(count) * 0.7; }
 
   private resize() {
     const w = this.host.clientWidth, h = this.host.clientHeight;
@@ -79,14 +113,122 @@ export class Garden3D {
     this.camera.updateProjectionMatrix();
   }
 
+  // ---- pointer ---------------------------------------------------------------
+
+  private aim(e: PointerEvent) {
+    const r = this.renderer.domElement.getBoundingClientRect();
+    this.ray.setFromCamera(new THREE.Vector2(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1), this.camera);
+  }
+  private plantUnder(): number | null {
+    const hit = this.ray.intersectObject(this.plantRoot, true)[0];
+    return hit ? (hit.object.userData.plantId ?? null) : null;
+  }
+  /** Where the pointer meets the bed's top, in plan feet, or null if it's off the bed. */
+  private bedPoint(): { x: number; y: number; world: THREE.Vector3 } | null {
+    if (!this.block || !this.bed) return null;
+    const p = this.ray.ray.intersectPlane(this.ground, new THREE.Vector3());
+    if (!p) return null;
+    const plan = this.block.toPlan(p);
+    return this.bed.inside(plan.x, plan.y) ? { ...plan, world: p } : null;
+  }
+
+  private showRingAt(world: THREE.Vector3, radius: number) {
+    this.ring.position.set(world.x, 0.06, world.z);
+    this.ring.scale.setScalar(radius);
+    this.ring.visible = true;
+  }
+  private ringOnPlant(id: number | null) {
+    const obj = id != null ? this.plantObjs.get(id) : null;
+    if (!obj) { this.ring.visible = false; return false; }
+    if (obj.userData.radius == null) {
+      const size = new THREE.Box3().setFromObject(obj).getSize(new THREE.Vector3());
+      obj.userData.radius = Math.max(0.35, Math.max(size.x, size.z) * 0.55);
+    }
+    this.showRingAt(obj.position, obj.userData.radius);
+    return true;
+  }
+
+  private wirePointer() {
+    const el = this.renderer.domElement;
+    el.addEventListener('contextmenu', (e) => e.preventDefault());
+
+    el.addEventListener('pointerdown', (e) => {
+      if (this.tool === 'view' || e.button !== 0 || !e.isPrimary) return;
+      this.aim(e);
+      if (this.tool === 'plant') {
+        const at = this.bedPoint();
+        if (!at) return;
+        this.onPlantAt(at.x, at.y);
+        this.gesture = { kind: 'paint', last: at };
+      } else if (this.tool === 'remove') {
+        const id = this.plantUnder();
+        if (id != null) this.onRemove(id);
+        this.gesture = { kind: 'erase' };
+      } else if (this.tool === 'move') {
+        const id = this.plantUnder();
+        if (id == null) return;
+        this.gesture = { kind: 'drag', id };
+        el.style.cursor = 'grabbing';
+      }
+      el.setPointerCapture(e.pointerId);
+    });
+
+    el.addEventListener('pointermove', (e) => {
+      if (this.tool === 'view' || !e.isPrimary) return;
+      if (e.buttons & 2) { this.ring.visible = false; return; } // orbiting with the right button
+      this.aim(e);
+      const g = this.gesture;
+      if (this.tool === 'plant') {
+        const at = this.bedPoint();
+        if (at) this.showRingAt(at.world, this.brushRadius); else this.ring.visible = false;
+        if (g?.kind === 'paint' && at && g.last && Math.hypot(at.x - g.last.x, at.y - g.last.y) > Math.max(PAINT_SPACING, this.brushRadius * 1.6)) {
+          this.onPlantAt(at.x, at.y);
+          g.last = at;
+        }
+      } else if (this.tool === 'remove') {
+        const id = this.plantUnder();
+        el.style.cursor = this.ringOnPlant(id) ? 'pointer' : 'default';
+        if (g?.kind === 'erase' && id != null) this.onRemove(id);
+      } else if (this.tool === 'move') {
+        if (g?.kind === 'drag' && g.id != null) {
+          const at = this.bedPoint(), obj = this.plantObjs.get(g.id);
+          if (at && obj) { obj.position.set(at.world.x, 0, at.world.z); g.last = at; this.ringOnPlant(g.id); }
+        } else {
+          el.style.cursor = this.ringOnPlant(this.plantUnder()) ? 'grab' : 'default';
+        }
+      }
+    });
+
+    const end = () => {
+      const g = this.gesture;
+      this.gesture = null;
+      if (g?.kind === 'drag' && g.id != null) {
+        if (g.last) this.onMove(g.id, g.last.x, g.last.y);
+        this.renderer.domElement.style.cursor = 'grab';
+      }
+    };
+    el.addEventListener('pointerup', end);
+    el.addEventListener('pointercancel', end);
+    el.addEventListener('pointerleave', () => { if (!this.gesture) this.ring.visible = false; });
+  }
+
+  // ---- scene -----------------------------------------------------------------
+
   /** Rebuild the block from a new bed outline. Plants are re-placed from their plan positions. */
   setBed(bed: Bed, surface: SurfaceId, plants: Plant[], refit: boolean) {
     if (this.block) { this.scene.remove(this.block.group); this.block.dispose(); }
+    this.bed = bed;
     this.block = buildSodBlock(bed, surface, this.night ? PALETTE.night.floor : PALETTE.day.floor);
     this.scene.add(this.block.group);
     this.plantObjs.forEach((o) => this.plantRoot.remove(o));
     this.plantObjs.clear();
     this.syncPlants(plants, false);
+    // fit the sun's shadow box around this bed
+    const diag = Math.max(6, Math.hypot(bed.bbox.maxX - bed.bbox.minX, bed.bbox.maxY - bed.bbox.minY));
+    const cam = this.sun.shadow.camera;
+    cam.left = cam.bottom = -diag * 0.75; cam.right = cam.top = diag * 0.75;
+    cam.near = 1; cam.far = 80;
+    cam.updateProjectionMatrix();
     if (refit) this.fitCamera(bed, false);
   }
 
@@ -104,7 +246,7 @@ export class Garden3D {
     }
   }
 
-  /** Add what's new (with a pop), shrink away what's gone. */
+  /** Add what's new (with a pop), shrink away what's gone, slide what moved. */
   syncPlants(plants: Plant[], animate = true) {
     if (!this.block) return;
     const anim = animate && !reduceMotion();
@@ -116,9 +258,11 @@ export class Garden3D {
       else this.plantRoot.remove(obj);
     }
     plants.forEach((p, i) => {
-      if (this.plantObjs.has(p.id)) return;
+      const at = this.block!.toWorld(p.x, p.y);
+      const existing = this.plantObjs.get(p.id);
+      if (existing) { existing.position.copy(at); return; }
       const obj = buildPlant(p);
-      obj.position.copy(this.block!.toWorld(p.x, p.y));
+      obj.position.copy(at);
       this.plantRoot.add(obj);
       this.plantObjs.set(p.id, obj);
       if (anim) {
@@ -127,6 +271,7 @@ export class Garden3D {
         gsap.to(obj.scale, { x: to, y: to, z: to, duration: 0.6, delay: Math.min(i, 40) * 0.012, ease: 'back.out(2.4)' });
       }
     });
+    if (this.tool === 'remove' || this.tool === 'move') this.ring.visible = false;
   }
 
   setNight(night: boolean) {

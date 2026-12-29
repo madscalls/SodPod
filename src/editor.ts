@@ -19,6 +19,15 @@ export class PlanEditor {
     canvas.addEventListener('pointermove', (e) => this.move(e));
     canvas.addEventListener('pointerup', () => (this.drag = null));
     canvas.addEventListener('pointercancel', () => (this.drag = null));
+    // Delete / Backspace removes the selected shape while the plan has focus
+    canvas.tabIndex = 0;
+    canvas.addEventListener('keydown', (e) => {
+      const st = store.get();
+      if ((e.key === 'Delete' || e.key === 'Backspace') && st.sel != null) {
+        e.preventDefault();
+        store.set({ preset: null, shapes: st.shapes.filter((x) => x.id !== st.sel), sel: null });
+      }
+    });
   }
 
   setBed(bed: Bed) { this.bed = bed; this.tintCache.clear(); this.draw(); }
@@ -90,6 +99,7 @@ export class PlanEditor {
   }
 
   private down(e: PointerEvent) {
+    this.canvas.focus({ preventScroll: true });
     const p = this.point(e), st = store.get(), sel = st.shapes.find((s) => s.id === st.sel);
     if (sel && Math.abs(p.x - (sel.x + sel.w / 2)) < 0.8 && Math.abs(p.y - (sel.y + sel.h / 2)) < 0.8) {
       this.drag = { mode: 'resize', id: sel.id, ox: 0, oy: 0 };

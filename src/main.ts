@@ -52,21 +52,27 @@ function pull() {
   store.set({ plants, undo: null });
 }
 
-garden.onPick = (p) => {
+garden.onPlantAt = (x, y) => plantAround(x, y);
+garden.onRemove = (id) => {
   const s = store.get();
-  if (s.tool === 'remove') {
-    if (p.kind === 'plant') store.set({ plants: s.plants.filter((x) => x.id !== p.id), undo: null });
-  } else if (p.kind === 'ground') plantAround(p.x, p.y);
-  else if (p.kind === 'plant') {
-    // clicking a plant while planting: plant right next to it
-    const hit = s.plants.find((x) => x.id === p.id);
-    if (hit) plantAround(hit.x + 0.4, hit.y + 0.4);
-  }
+  if (s.plants.some((p) => p.id === id)) store.set({ plants: s.plants.filter((p) => p.id !== id), undo: null });
+};
+garden.onMove = (id, x, y) => {
+  if (!bed.inside(x, y)) return;
+  store.set((s) => ({ plants: s.plants.map((p) => (p.id === id ? { ...p, x, y } : p)) }));
 };
 
 // ---------------------------------------------------------------------------
 // Panels
 
+const ICON = (d: string) => `<svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${d}</svg>`;
+const TOOLS: { id: store.State['tool']; label: string; tip: string; icon: string }[] = [
+  { id: 'view', label: 'View', tip: 'Drag to spin the garden, scroll to zoom.', icon: ICON('<path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>') },
+  { id: 'plant', label: 'Plant', tip: 'Click or drag across the bed to plant. Right-drag to spin.', icon: ICON('<path d="M12 21v-8"/><path d="M12 13c-4 0-6-3-6-6 4 0 6 2 6 6z"/><path d="M12 11c0-4 2-6 6-6 0 4-2 6-6 6z"/>') },
+  { id: 'move', label: 'Move', tip: 'Drag a plant to a new spot. Right-drag to spin.', icon: ICON('<path d="M12 3v18M3 12h18"/><path d="M9 6l3-3 3 3M9 18l3 3 3-3M6 9l-3 3 3 3M18 9l3 3-3 3"/>') },
+  { id: 'remove', label: 'Remove', tip: 'Click a plant, or drag over several, to pull them. Right-drag to spin.', icon: ICON('<path d="M5 6h14"/><path d="M8 6V4h8v2"/><path d="M6.5 6l1 14h9l1-14"/>') },
+];
+const GROUPS = ['Flowers', 'Foliage', 'Trees', 'Accents'] as const;
 const esc = (t: string) => t.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]!));
 const pressed = (b: boolean) => `aria-pressed="${b}"`;
 
@@ -102,8 +108,11 @@ function renderShapePanel() {
       <ul class="shape-list">${s.shapes.map((sh, i) => `
         <li><button type="button" data-action="select" data-id="${sh.id}" ${pressed(sh.id === s.sel)}>
           <span data-shape-label="${sh.id}">${i + 1}. ${shapeName(sh)} · ${sh.w} × ${sh.h} ft</span>
-          <span class="tag ${sh.op === 'add' ? 'add' : 'cut'}">${sh.op === 'add' ? 'adds' : 'cuts'}</span></button></li>`).join('')}
+          <span class="tag ${sh.op === 'add' ? 'add' : 'cut'}">${sh.op === 'add' ? 'adds' : 'cuts'}</span></button>
+          <button type="button" class="x" data-action="del" data-id="${sh.id}" aria-label="Remove shape ${i + 1}" title="Remove shape">
+            <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg></button></li>`).join('')}
       </ul>
+      <p class="muted" style="margin:0">${sel ? 'Press Delete to remove the selected shape.' : 'Click a shape in the list or on the grid to edit it.'}</p>
     </section>
     ${sel ? `
     <section class="card">
@@ -143,14 +152,16 @@ function renderPlantPanel() {
   }
   panel.innerHTML = `
     <section class="card">
-      <div class="seg">
-        <button type="button" data-action="tool" data-id="plant" ${pressed(s.tool === 'plant')}>Plant</button>
-        <button type="button" class="remove" data-action="tool" data-id="remove" ${pressed(s.tool === 'remove')}>Remove</button>
+      <div class="tools" role="group" aria-label="Tool">${TOOLS.map((t) => `
+        <button type="button" data-action="tool" data-id="${t.id}" ${pressed(s.tool === t.id)} title="${t.tip}">${t.icon}<span>${t.label}</span></button>`).join('')}
       </div>
+      <p class="muted" style="margin:0">${TOOLS.find((t) => t.id === s.tool)!.tip}</p>
       <h2>What to plant</h2>
-      <div class="grid3">${PLANTS.map((p) => `
+      ${GROUPS.map((grp) => `
+      <div class="group-label">${grp}</div>
+      <div class="grid3">${PLANTS.filter((p) => p.group === grp).map((p) => `
         <button type="button" class="chip" data-action="type" data-id="${p.id}" ${pressed(s.plantType === p.id)}>${p.label}</button>`).join('')}
-      </div>
+      </div>`).join('')}
       <div class="swatches" role="group" aria-label="Colour">${SWATCHES.map((c) => `
         <button type="button" class="swatch" data-action="color" data-id="${c.color}" aria-label="${c.name}" ${pressed(s.plantColor === c.color)} style="background:${c.color}"></button>`).join('')}
       </div>
@@ -190,7 +201,12 @@ function renderChrome() {
     : '<svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="#1F2A1F" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="4.5"/><path d="M12 2v2.5M12 19.5V22M2 12h2.5M19.5 12H22M4.9 4.9l1.8 1.8M17.3 17.3l1.8 1.8M4.9 19.1l1.8-1.8M17.3 6.7l1.8-1.8"/></svg><span>Day</span>';
   $('#night-btn').setAttribute('aria-label', s.night ? 'Switch to day' : 'Switch to night');
   $('#undo-btn').hidden = !s.undo;
-  $('#hint').textContent = s.tool === 'remove' ? 'Click a plant to pull it · drag to orbit' : 'Click the bed to plant · drag to orbit';
+  $('#hint').textContent = {
+    view: 'Drag to spin · scroll to zoom',
+    plant: 'Click or drag to plant · right-drag to spin',
+    move: 'Drag a plant to move it · right-drag to spin',
+    remove: 'Click or drag over plants to pull them · right-drag to spin',
+  }[s.tool];
 }
 
 // ---------------------------------------------------------------------------
@@ -216,9 +232,13 @@ document.addEventListener('click', (e) => {
       const [c] = store.withIds([{ ...sel, x: clamp(sel.x + 2, 0, WORLD_W), y: clamp(sel.y + 2, 0, WORLD_H) }]);
       store.set({ preset: null, shapes: [...s.shapes, c], sel: c.id });
     } break;
-    case 'del': if (sel) store.set({ preset: null, shapes: s.shapes.filter((x) => x.id !== sel.id), sel: null }); break;
+    case 'del': {
+      const target = id ? Number(id) : sel?.id;
+      if (target != null) store.set({ preset: null, shapes: s.shapes.filter((x) => x.id !== target), sel: s.sel === target ? null : s.sel });
+      break;
+    }
     case 'surface': store.set({ surface: id as typeof s.surface }); break;
-    case 'tool': store.set({ tool: id as 'plant' | 'remove' }); break;
+    case 'tool': store.set({ tool: id as store.State['tool'] }); break;
     case 'type': store.set({ plantType: id as Plant['type'], plantColor: PLANTS.find((p) => p.id === id)!.color, tool: 'plant' }); break;
     case 'color': store.set({ plantColor: id }); break;
     case 'scatter': scatter(); break;
@@ -259,6 +279,8 @@ store.subscribe((s, prev) => {
   } else garden.setActive(false);
   if (s.night !== prev.night) garden.setNight(s.night);
   if (s.autoSpin !== prev.autoSpin) garden.setAutoSpin(s.autoSpin);
+  if (s.tool !== prev.tool) garden.setTool(s.tool);
+  if (s.count !== prev.count) garden.setBrush(s.count);
   renderChrome();
   renderShapePanel();
   renderPlantPanel();

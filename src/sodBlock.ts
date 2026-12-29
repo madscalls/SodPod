@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { PX, type Bed } from './bedMask';
 import { SURFACES, WORLD_H, WORLD_W, clamp, rng, type SurfaceId } from './data';
-import { PALETTE, facet, gradientMap, toon } from './look';
+import { PALETTE, clay, facet } from './look';
 
 export interface SodBlock {
   group: THREE.Group;
@@ -33,7 +33,7 @@ export function buildSodBlock(bed: Bed, surface: SurfaceId, floorColor: string):
   // ---- top surface ----------------------------------------------------------
   const outers = bed.loops.filter((l) => !l.hole), holes = bed.loops.filter((l) => l.hole);
   const tex = track(surfaceTexture(surface));
-  const topMat = track(new THREE.MeshToonMaterial({ map: tex, gradientMap }));
+  const topMat = track(new THREE.MeshStandardMaterial({ map: tex, roughness: 0.9 }));
   const shapes = outers.map((l) => {
     const s = new THREE.Shape(l.pts.map((p) => new THREE.Vector2(p.x - c.x, -(p.y - c.y))));
     for (const h of holes) if (pointInPoly(h.pts[0], l.pts)) s.holes.push(new THREE.Path(h.pts.map((p) => new THREE.Vector2(p.x - c.x, -(p.y - c.y)))));
@@ -43,6 +43,7 @@ export function buildSodBlock(bed: Bed, surface: SurfaceId, floorColor: string):
   topGeo.rotateX(-Math.PI / 2);
   const top = new THREE.Mesh(topGeo, topMat);
   top.name = 'bed-top';
+  top.receiveShadow = true;
   group.add(top);
 
   // ---- lumpy soil walls -----------------------------------------------------
@@ -98,8 +99,8 @@ export function buildSodBlock(bed: Bed, surface: SurfaceId, floorColor: string):
     geo.computeVertexNormals();
     wallGeos.push(geo);
   }
-  const wallMat = track(new THREE.MeshToonMaterial({ vertexColors: true, gradientMap }));
-  for (const g of wallGeos) { track(g); group.add(new THREE.Mesh(g, wallMat)); }
+  const wallMat = track(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95 }));
+  for (const g of wallGeos) { track(g); const w = new THREE.Mesh(g, wallMat); w.receiveShadow = true; w.castShadow = true; group.add(w); }
 
   // ---- blades: hanging over the edge, fuzz on top, tufts on the walls ------
   const R = rng(7);
@@ -134,7 +135,7 @@ export function buildSodBlock(bed: Bed, surface: SurfaceId, floorColor: string):
   }
   if (blades.length) {
     const bladeGeo = track(makeBladeGeometry());
-    const bladeMat = track(new THREE.MeshToonMaterial({ color: '#ffffff', gradientMap, side: THREE.DoubleSide }));
+    const bladeMat = track(new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.8, side: THREE.DoubleSide }));
     const inst = new THREE.InstancedMesh(bladeGeo, bladeMat, blades.length);
     const m = new THREE.Matrix4(), q = new THREE.Quaternion(), q2 = new THREE.Quaternion(), sc = new THREE.Vector3();
     blades.forEach((b, i) => {
@@ -147,13 +148,14 @@ export function buildSodBlock(bed: Bed, surface: SurfaceId, floorColor: string):
       inst.setColorAt(i, b.color);
     });
     inst.raycast = () => {}; // blades never block planting clicks
+    inst.receiveShadow = true;
     group.add(inst);
   }
 
   // ---- crumbs and pebbles on the floor --------------------------------------
   if (edgeSamples.length) {
     const crumbGeo = track(facet(new THREE.IcosahedronGeometry(1, 0)));
-    const crumbs = new THREE.InstancedMesh(crumbGeo, toon(PALETTE.soil[1], { flat: true }), 70);
+    const crumbs = new THREE.InstancedMesh(crumbGeo, clay(PALETTE.soil[1], { flat: true }), 70);
     const m = new THREE.Matrix4(), q = new THREE.Quaternion(), e3 = new THREE.Euler();
     for (let i = 0; i < 70; i++) {
       const e = edgeSamples[Math.floor(R() * edgeSamples.length)], big = i % 7 === 0;
@@ -175,6 +177,13 @@ export function buildSodBlock(bed: Bed, surface: SurfaceId, floorColor: string):
   floor.name = 'floor';
   floor.raycast = () => {};
   group.add(floor);
+  // catches the sun's shadows from plants on the floor, invisible otherwise
+  const catcher = new THREE.Mesh(track(new THREE.PlaneGeometry(200, 200)), track(new THREE.ShadowMaterial({ opacity: 0.18 })));
+  catcher.rotation.x = -Math.PI / 2;
+  catcher.position.y = -D + 0.005;
+  catcher.receiveShadow = true;
+  catcher.raycast = () => {};
+  group.add(catcher);
   const shadowTex = track(shadowTexture(bed));
   const shadow = new THREE.Mesh(
     track(new THREE.PlaneGeometry(WORLD_W * 1.5, WORLD_H * 1.5)),

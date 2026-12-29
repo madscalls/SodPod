@@ -1,38 +1,14 @@
 import * as THREE from 'three';
 import { PLANTS, rng, type Plant } from './data';
-import { facet, toon } from './look';
+import { clay, darken, facet, lighten } from './look';
+import { LEAF, STEM, STEM_DARK, ballGeo, curl, flowerHead, geo, leaf, mesh, petal, tube } from './parts';
+import { buildMoreFlowers } from './flowers';
 
-// Stand-in plants built from primitives. Each returns a Group whose origin
-// sits on the ground. Swap any of these for a Blender .glb later: only
-// buildPlant() needs to change.
+// Stand-in plants built from primitives in a soft "clay" style. Each returns a
+// Group whose origin sits on the ground. Swap any of these for a Blender .glb
+// later: only buildPlant() needs to change.
 
 const SCALE = 1.5; // a touch larger than life, so they read on a big bed
-const geoCache = new Map<string, THREE.BufferGeometry>();
-function geo(key: string, make: () => THREE.BufferGeometry) {
-  let g = geoCache.get(key);
-  if (!g) { g = make(); geoCache.set(key, g); }
-  return g;
-}
-
-const STEM = '#4F7A32', STEM_DARK = '#3A5E26', LEAF = '#5E9440';
-
-function mesh(g: THREE.BufferGeometry, color: THREE.ColorRepresentation, flat = false) {
-  return new THREE.Mesh(g, toon(color, { flat }));
-}
-
-function stemCurve(from: THREE.Vector3, ctrl: THREE.Vector3, to: THREE.Vector3, r: number, color = STEM) {
-  const curve = new THREE.QuadraticBezierCurve3(from, ctrl, to);
-  return mesh(new THREE.TubeGeometry(curve, 8, r, 5, false), color);
-}
-
-function leaf(len: number, wid: number, color: THREE.ColorRepresentation) {
-  const m = mesh(geo('leaf', () => new THREE.SphereGeometry(1, 10, 6)), color);
-  m.scale.set(wid, wid * 0.25, len);
-  return m;
-}
-
-const lighten = (hex: string, t: number) => new THREE.Color(hex).lerp(new THREE.Color('#ffffff'), t);
-const darken = (hex: string, t: number) => new THREE.Color(hex).lerp(new THREE.Color('#1E2A22'), t);
 
 export function buildPlant(p: Plant): THREE.Group {
   const R = rng(p.id * 977 + 13);
@@ -40,88 +16,132 @@ export function buildPlant(p: Plant): THREE.Group {
   const h = def.h * p.s;
   const g = new THREE.Group();
   const col = p.color;
+  const up = (y: number) => new THREE.Vector3(0, y, 0);
 
-  switch (p.type) {
+  if (!buildMoreFlowers(p, g, R, h, col)) switch (p.type) {
     case 'daisy': {
-      const n = 3 + Math.floor(R() * 3);
+      const n = 2 + Math.floor(R() * 3);
       const pale = new THREE.Color(col).getHSL({ h: 0, s: 0, l: 0 }).l > 0.8;
       for (let i = 0; i < n; i++) {
-        const lean = new THREE.Vector3((R() - 0.5) * 0.9, 0, (R() - 0.5) * 0.9);
-        const hh = h * (0.7 + R() * 0.5);
-        const tip = new THREE.Vector3(lean.x, hh, lean.z);
-        g.add(stemCurve(new THREE.Vector3(lean.x * 0.1, 0, lean.z * 0.1), new THREE.Vector3(lean.x * 0.2, hh * 0.55, lean.z * 0.2), tip, 0.025));
-        const head = new THREE.Group();
+        const a = R() * Math.PI * 2, out = i === 0 ? 0 : 0.18 + R() * 0.2, hh = h * (0.75 + R() * 0.4);
+        const tip = new THREE.Vector3(Math.cos(a) * out, hh, Math.sin(a) * out);
+        g.add(tube([new THREE.Vector3(Math.cos(a) * out * 0.2, 0, Math.sin(a) * out * 0.2), new THREE.Vector3(Math.cos(a) * out * 0.3, hh * 0.6, Math.sin(a) * out * 0.3), tip], 0.025, STEM));
+        const head = flowerHead(10, 0.22 + R() * 0.05, col, pale ? '#F2A93B' : '#FFF1C9');
         head.position.copy(tip);
-        head.rotation.set((R() - 0.5) * 1.1, R() * Math.PI * 2, (R() - 0.5) * 1.1);
-        const r = 0.17 + R() * 0.06;
-        for (let k = 0; k < 9; k++) {
-          const a = (k / 9) * Math.PI * 2;
-          const petal = mesh(geo('petal', () => new THREE.SphereGeometry(1, 10, 6)), col);
-          petal.scale.set(r * 0.62, r * 0.14, r * 0.24);
-          petal.position.set(Math.cos(a) * r * 0.65, 0, Math.sin(a) * r * 0.65);
-          petal.rotation.y = -a;
-          head.add(petal);
-        }
-        const core = mesh(geo('core', () => new THREE.SphereGeometry(1, 12, 8)), pale ? '#E8892E' : '#F4EFE6');
-        core.scale.set(r * 0.3, r * 0.2, r * 0.3);
-        core.position.y = r * 0.06;
-        head.add(core);
+        head.rotation.set(0.35 + R() * 0.35, a, 0, 'YXZ');
         g.add(head);
       }
-      g.add(leaf(0.35, 0.09, LEAF).translateY(0.05).rotateY(0.6));
+      for (const a of [0.4, 0.4 + Math.PI]) { const l = leaf('oval', 0.5, LEAF); l.rotation.set(-0.6, a, 0, 'YXZ'); l.position.y = 0.05; g.add(l); }
       break;
     }
     case 'tulip': {
-      g.add(stemCurve(new THREE.Vector3(), new THREE.Vector3(0.05, h * 0.5, 0), new THREE.Vector3(0, h, 0), 0.03));
-      const cup = mesh(geo('tulip', () => new THREE.LatheGeometry(
-        [[0, 0], [0.1, 0.02], [0.16, 0.12], [0.16, 0.24], [0.11, 0.34]].map(([x, y]) => new THREE.Vector2(x, y)), 10)), col);
-      cup.position.y = h - 0.05;
-      g.add(cup);
-      const l1 = leaf(0.5, 0.12, LEAF); l1.position.set(0.08, 0.3, 0); l1.rotation.set(-1.1, 0.3, 0); g.add(l1);
-      const l2 = leaf(0.45, 0.11, STEM_DARK); l2.position.set(-0.08, 0.28, 0); l2.rotation.set(-1.2, 2.6, 0); g.add(l2);
+      const n = 1 + Math.floor(R() * 3);
+      for (let i = 0; i < n; i++) {
+        const a = R() * Math.PI * 2, out = i === 0 ? 0 : 0.2 + R() * 0.15, hh = h * (0.8 + R() * 0.35);
+        const tip = new THREE.Vector3(Math.cos(a) * out, hh, Math.sin(a) * out);
+        g.add(tube([new THREE.Vector3(), new THREE.Vector3(Math.cos(a) * out * 0.4, hh * 0.5, Math.sin(a) * out * 0.4), tip], 0.028, STEM));
+        const bulb = new THREE.Group();
+        bulb.position.copy(tip);
+        for (let k = 0; k < 6; k++) {
+          const inner = k >= 3, ang = (k % 3) * (Math.PI * 2 / 3) + (inner ? Math.PI / 3 : 0);
+          const shell = mesh(ballGeo(), inner ? darken(col, 0.12) : col);
+          shell.scale.set(0.1, 0.19, 0.065);
+          shell.position.set(Math.cos(ang) * 0.06, 0.15, Math.sin(ang) * 0.06);
+          shell.rotation.set(0, -ang + Math.PI / 2, 0);
+          shell.rotateX(0.18);
+          bulb.add(shell);
+        }
+        g.add(bulb);
+      }
+      for (const a of [0.3, 0.3 + Math.PI]) { const l = leaf('narrow', 0.85, LEAF); l.rotation.set(-1.05, a, 0, 'YXZ'); g.add(l); }
       break;
     }
     case 'lavender': {
-      for (let s = 0; s < 4; s++) {
-        const lx = (R() - 0.5) * 0.4, lz = (R() - 0.5) * 0.4, hh = h * (0.75 + R() * 0.35);
-        g.add(stemCurve(new THREE.Vector3(lx * 0.3, 0, lz * 0.3), new THREE.Vector3(lx * 0.5, hh * 0.5, lz * 0.5), new THREE.Vector3(lx, hh, lz), 0.018, STEM_DARK));
-        for (let k = 0; k < 7; k++) {
-          const bud = mesh(geo('bud', () => new THREE.SphereGeometry(1, 8, 6)), k % 2 ? col : lighten(col, 0.2));
-          const r = 0.06 * (1 - k * 0.07);
-          bud.scale.set(r, r * 1.3, r);
-          bud.position.set(lx, hh - k * 0.09, lz);
-          g.add(bud);
+      for (let s = 0; s < 5; s++) {
+        const a = (s / 5) * Math.PI * 2 + R(), out = 0.12 + R() * 0.2, hh = h * (0.7 + R() * 0.4);
+        const tip = new THREE.Vector3(Math.cos(a) * out, hh, Math.sin(a) * out);
+        g.add(tube([new THREE.Vector3(), new THREE.Vector3(Math.cos(a) * out * 0.4, hh * 0.5, Math.sin(a) * out * 0.4), tip], 0.018, STEM_DARK));
+        for (let lvl = 0; lvl < 6; lvl++) {
+          for (let k = 0; k < 2; k++) {
+            const bud = mesh(ballGeo(), lvl % 2 ? col : lighten(col, 0.15));
+            const r = 0.05 * (1 - lvl * 0.08), ang = k * Math.PI + lvl * (Math.PI / 2);
+            bud.scale.set(r * 0.75, r * 1.4, r * 0.75);
+            bud.position.set(tip.x + Math.cos(ang) * r * 0.9, tip.y - lvl * 0.075, tip.z + Math.sin(ang) * r * 0.9);
+            bud.rotation.set(Math.sin(ang) * 0.6, 0, -Math.cos(ang) * 0.6);
+            g.add(bud);
+          }
         }
+        const top = mesh(ballGeo(), lighten(col, 0.2)); top.scale.set(0.03, 0.05, 0.03); top.position.copy(tip).add(up(0.05)); g.add(top);
       }
+      for (let k = 0; k < 4; k++) { const l = leaf('narrow', 0.45, LEAF); l.rotation.set(-0.9, k * 1.6, 0, 'YXZ'); g.add(l); }
       break;
     }
     case 'sunflower': {
-      g.add(stemCurve(new THREE.Vector3(), new THREE.Vector3(0.1, h * 0.5, 0), new THREE.Vector3(0, h, 0.1), 0.05));
-      const l1 = leaf(0.45, 0.18, LEAF); l1.position.set(0.2, h * 0.45, 0); l1.rotation.set(0, Math.PI / 2, -0.4); g.add(l1);
-      const l2 = leaf(0.4, 0.16, STEM_DARK); l2.position.set(-0.2, h * 0.3, 0); l2.rotation.set(0, Math.PI / 2, 0.4); g.add(l2);
-      const head = new THREE.Group();
-      head.position.set(0, h, 0.1);
-      head.rotation.x = 1.1;
-      for (let k = 0; k < 14; k++) {
-        const a = (k / 14) * Math.PI * 2;
-        const petal = mesh(geo('petal', () => new THREE.SphereGeometry(1, 10, 6)), col);
-        petal.scale.set(0.2, 0.04, 0.07);
-        petal.position.set(Math.cos(a) * 0.3, 0, Math.sin(a) * 0.3);
-        petal.rotation.y = -a;
-        head.add(petal);
-      }
-      const disc = mesh(geo('disc', () => new THREE.CylinderGeometry(0.17, 0.17, 0.08, 16)), '#5A361C');
-      head.add(disc);
+      const tip = new THREE.Vector3(0, h, 0.12);
+      g.add(tube([new THREE.Vector3(), new THREE.Vector3(0.08, h * 0.5, 0), tip], 0.045, STEM));
+      for (const [y, a] of [[0.45, 0.2], [0.3, Math.PI + 0.4]]) { const l = leaf('oval', 0.6, LEAF); l.position.y = h * y; l.rotation.set(-0.35, a, 0, 'YXZ'); g.add(l); }
+      const head = flowerHead(16, 0.36, col, '#6B4021', 0.4);
+      head.position.copy(tip);
+      head.rotation.x = 1.0;
       g.add(head);
       break;
     }
+    case 'succulent': {
+      const rings = [{ n: 9, len: 0.32, tilt: 0.25 }, { n: 7, len: 0.26, tilt: 0.65 }, { n: 5, len: 0.19, tilt: 1.0 }, { n: 3, len: 0.12, tilt: 1.3 }];
+      rings.forEach((rg, ri) => {
+        for (let k = 0; k < rg.n; k++) {
+          const a = (k / rg.n) * Math.PI * 2 + ri * 0.4;
+          const l = petal(rg.len * 0.42, rg.len * 0.22, rg.len, lighten(col, ri * 0.08));
+          l.position.y = 0.04 + ri * 0.035;
+          l.rotation.set(-rg.tilt, -a + Math.PI / 2, 0, 'YXZ');
+          g.add(l);
+        }
+      });
+      g.scale.multiplyScalar(h * 1.6);
+      break;
+    }
+    case 'mushroom': {
+      const n = 1 + Math.floor(R() * 3);
+      for (let i = 0; i < n; i++) {
+        const sz = (i === 0 ? 1 : 0.55 + R() * 0.3) * h;
+        const a = R() * Math.PI * 2, out = i === 0 ? 0 : 0.22 + R() * 0.12;
+        const m = new THREE.Group();
+        m.position.set(Math.cos(a) * out, 0, Math.sin(a) * out);
+        m.rotation.set((R() - 0.5) * 0.3, 0, (R() - 0.5) * 0.3);
+        const stem = mesh(geo('mstem', () => new THREE.LatheGeometry(
+          [[0, 0], [0.16, 0], [0.19, 0.05], [0.13, 0.2], [0.1, 0.6], [0.1, 0.8], [0, 0.8]].map(([x, y]) => new THREE.Vector2(x, y)), 16)), '#F3EADB');
+        stem.scale.setScalar(sz);
+        m.add(stem);
+        const capR = sz * 0.42;
+        const cap = mesh(geo('mcap', () => new THREE.SphereGeometry(1, 24, 12, 0, Math.PI * 2, 0, Math.PI / 2)), col);
+        cap.scale.set(capR, capR * 0.62, capR);
+        cap.position.y = sz * 0.74;
+        m.add(cap);
+        const gills = mesh(geo('mgill', () => new THREE.CircleGeometry(1, 24).rotateX(Math.PI / 2)), '#F6E6CF', { double: true });
+        gills.scale.setScalar(capR * 0.98);
+        gills.position.y = sz * 0.74;
+        m.add(gills);
+        for (let k = 0; k < 9; k++) {
+          const th = R() * Math.PI * 2, ph = 0.25 + R() * 1.0; // ph: angle down from the top
+          const dot = mesh(ballGeo(), '#FFF8EC');
+          const n3 = new THREE.Vector3(Math.sin(ph) * Math.cos(th), Math.cos(ph) * 0.62, Math.sin(ph) * Math.sin(th));
+          dot.position.set(n3.x * capR, sz * 0.74 + n3.y * capR, n3.z * capR);
+          dot.scale.set(capR * 0.11, capR * 0.05, capR * 0.11);
+          dot.lookAt(dot.position.clone().add(new THREE.Vector3(n3.x, n3.y * 2, n3.z)));
+          dot.rotateX(Math.PI / 2);
+          m.add(dot);
+        }
+        g.add(m);
+      }
+      break;
+    }
     case 'shrub': {
-      const blobs = 5;
-      for (let i = 0; i < blobs; i++) {
-        const r = h * (0.35 + R() * 0.2);
-        const b = mesh(geo('blob', () => facet(new THREE.IcosahedronGeometry(1, 1))), i % 2 ? col : lighten(col, 0.15), true);
+      for (let i = 0; i < 7; i++) {
+        const r = h * (0.28 + R() * 0.18);
+        const b = mesh(ballGeo(), i < 3 ? darken(col, 0.12) : i < 5 ? col : lighten(col, 0.15));
         b.scale.setScalar(r);
-        b.position.set((R() - 0.5) * h * 0.8, r * 0.8 + R() * h * 0.3, (R() - 0.5) * h * 0.8);
+        const a = R() * Math.PI * 2, d = R() * h * 0.4;
+        b.position.set(Math.cos(a) * d, r * 0.75 + (i / 7) * h * 0.45, Math.sin(a) * d);
         g.add(b);
       }
       break;
@@ -129,35 +149,38 @@ export function buildPlant(p: Plant): THREE.Group {
     case 'tree':
     case 'willow': {
       const willow = p.type === 'willow';
-      const trunk = mesh(geo('trunk', () => facet(new THREE.CylinderGeometry(0.12, 0.28, 1, 7))), '#6A4128', true);
-      trunk.scale.set(1, h * 0.75, 1);
-      trunk.position.y = h * 0.375;
+      const trunk = mesh(geo('trunk', () => new THREE.LatheGeometry(
+        [[0, 0], [0.34, 0], [0.24, 0.06], [0.17, 0.2], [0.13, 0.6], [0.11, 1], [0, 1]].map(([x, y]) => new THREE.Vector2(x, y)), 12)), '#7A4E30');
+      trunk.scale.set(1, h * 0.72, 1);
       g.add(trunk);
-      for (const dir of [-1, 1]) {
-        g.add(stemCurve(new THREE.Vector3(0, h * 0.5, 0), new THREE.Vector3(dir * 0.3, h * 0.65, 0), new THREE.Vector3(dir * 0.8, h * 0.78, (R() - 0.5) * 0.6), 0.07, '#6A4128'));
+      for (const dir of [-1, 1]) g.add(tube([up(h * 0.45), new THREE.Vector3(dir * 0.25, h * 0.6, 0), new THREE.Vector3(dir * 0.55, h * 0.72, (R() - 0.5) * 0.4)], 0.07, '#7A4E30'));
+      const cy = h * 0.8, r0 = h * (willow ? 0.42 : 0.36);
+      const balls: [THREE.Vector3, number][] = [];
+      for (let i = 0; i < 12; i++) {
+        const a = R() * Math.PI * 2, el = R() * 1.2 - 0.2;
+        const r = r0 * (0.42 + R() * 0.25);
+        balls.push([new THREE.Vector3(Math.cos(a) * Math.cos(el) * r0 * 0.75, cy + Math.sin(el) * r0 * (willow ? 0.45 : 0.6), Math.sin(a) * Math.cos(el) * r0 * 0.75), r]);
       }
-      const canopyY = h * 0.85, r0 = willow ? h * 0.42 : h * 0.38;
-      const tones = [darken(col, 0.3), new THREE.Color(col), lighten(col, 0.25)];
-      for (let i = 0; i < 10; i++) {
-        const r = r0 * (0.45 + R() * 0.3);
-        const b = mesh(geo('blob', () => facet(new THREE.IcosahedronGeometry(1, 1))), tones[i % 3], true);
-        b.scale.set(r, r * (willow ? 0.6 : 0.85), r);
-        b.position.set((R() - 0.5) * r0 * 1.6, canopyY + (R() - 0.3) * r0 * 0.6, (R() - 0.5) * r0 * 1.6);
+      balls.push([up(cy + r0 * 0.35), r0 * 0.6]);
+      for (const [pos, r] of balls) {
+        const tone = pos.y < cy ? darken(col, 0.15) : pos.y > cy + r0 * 0.3 ? lighten(col, 0.18) : new THREE.Color(col);
+        const b = mesh(ballGeo(), tone);
+        b.position.copy(pos);
+        b.scale.set(r, r * (willow ? 0.75 : 0.92), r);
         g.add(b);
       }
       if (willow) {
-        // hanging strands of little leaves, all in one instanced mesh
-        const strands = 26, per = 14;
-        const leaves = new THREE.InstancedMesh(geo('leaf', () => new THREE.SphereGeometry(1, 10, 6)), toon('#ffffff'), strands * per);
+        const strands = 30, per = 12;
+        const leaves = new THREE.InstancedMesh(ballGeo(), clay('#ffffff'), strands * per);
         const m = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler();
+        const tones = [darken(col, 0.15), new THREE.Color(col), lighten(col, 0.2)];
         let n = 0;
         for (let s = 0; s < strands; s++) {
-          const a = R() * Math.PI * 2, rr = r0 * (0.6 + R() * 0.55);
-          const x0 = Math.cos(a) * rr, z0 = Math.sin(a) * rr, len = h * (0.45 + R() * 0.3);
+          const a = R() * Math.PI * 2, rr = r0 * (0.75 + R() * 0.45), len = h * (0.4 + R() * 0.3);
           for (let k = 0; k < per; k++) {
             const t = k / (per - 1);
-            q.setFromEuler(e.set(0.3 + R() * 0.4, a, (R() - 0.5) * 0.6));
-            m.compose(new THREE.Vector3(x0 * (1 + t * 0.08), canopyY - t * len, z0 * (1 + t * 0.08)), q, new THREE.Vector3(0.05, 0.12, 0.02));
+            q.setFromEuler(e.set(0.3 + R() * 0.3, a, (R() - 0.5) * 0.5));
+            m.compose(new THREE.Vector3(Math.cos(a) * rr * (1 + t * 0.06), cy - r0 * 0.1 - t * len, Math.sin(a) * rr * (1 + t * 0.06)), q, new THREE.Vector3(0.05, 0.11, 0.025));
             leaves.setMatrixAt(n, m);
             leaves.setColorAt(n++, tones[(k + s) % 3]);
           }
@@ -166,29 +189,46 @@ export function buildPlant(p: Plant): THREE.Group {
       }
       break;
     }
-    case 'monstera': {
-      const n = 4 + Math.floor(R() * 2);
+    case 'pine': {
+      const trunk = mesh(geo('ptrunk', () => new THREE.CylinderGeometry(0.1, 0.16, 1, 10)), '#7A4E30');
+      trunk.scale.y = h * 0.25; trunk.position.y = h * 0.125;
+      g.add(trunk);
+      const tiers = 4;
+      for (let i = 0; i < tiers; i++) {
+        const t = i / (tiers - 1), r = h * (0.36 - t * 0.2), th = h * (i === tiers - 1 ? 0.42 : 0.3);
+        const tier = mesh(geo('ptier' + (i === tiers - 1 ? 'top' : ''), () => pineTier(i === tiers - 1)), lighten(darken(col, 0.25), t * 0.45));
+        tier.scale.set(r, th, r);
+        tier.position.y = h * (0.2 + t * 0.55);
+        tier.rotation.y = R() * Math.PI;
+        g.add(tier);
+      }
+      break;
+    }
+    case 'monstera':
+    case 'heartleaf': {
+      const split = p.type === 'monstera';
+      const n = split ? 4 + Math.floor(R() * 2) : 5 + Math.floor(R() * 3);
       for (let i = 0; i < n; i++) {
-        const a = (i / n) * Math.PI * 2 + R() * 0.5, out = 0.35 + R() * 0.25, hh = h * (0.55 + R() * 0.35);
+        const a = (i / n) * Math.PI * 2 + R() * 0.5, out = (split ? 0.3 : 0.18) + R() * 0.2, hh = h * (0.5 + R() * 0.45);
         const tip = new THREE.Vector3(Math.cos(a) * out, hh, Math.sin(a) * out);
-        g.add(stemCurve(new THREE.Vector3(), new THREE.Vector3(Math.cos(a) * out * 0.2, hh * 0.7, Math.sin(a) * out * 0.2), tip, 0.025, STEM_DARK));
-        const lf = new THREE.Mesh(geo('monstera', monsteraLeaf), toon(i % 2 ? col : lighten(col, 0.12), { double: true }));
+        g.add(tube([new THREE.Vector3(), new THREE.Vector3(Math.cos(a) * out * 0.15, hh * 0.85, Math.sin(a) * out * 0.15), tip], 0.022, STEM_DARK));
+        const lf = new THREE.Mesh(geo(split ? 'monstera' : 'heart', () => aroidLeaf(split)), clay(i % 2 ? col : lighten(col, 0.1), { map: veinTexture() }));
         lf.position.copy(tip);
-        lf.rotation.set(-0.9 - R() * 0.4, -a + Math.PI / 2, 0, 'YXZ');
-        lf.scale.setScalar(0.55 + R() * 0.2);
+        lf.rotation.set(-0.55 - R() * 0.35, -a + Math.PI / 2, 0, 'YXZ');
+        lf.scale.setScalar((split ? 0.75 : 0.5) * (0.8 + R() * 0.35));
         g.add(lf);
       }
       break;
     }
     case 'tuft': {
-      const inst = new THREE.InstancedMesh(geo('blade', bladeGeo), toon('#ffffff', { double: true }), 16);
-      const m = new THREE.Matrix4(), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0);
-      const tones = [darken(col, 0.3), new THREE.Color(col), lighten(col, 0.25)];
-      for (let i = 0; i < 16; i++) {
+      const inst = new THREE.InstancedMesh(geo('blade', bladeGeo), clay('#ffffff', { double: true }), 18);
+      const m = new THREE.Matrix4(), q = new THREE.Quaternion(), upV = new THREE.Vector3(0, 1, 0);
+      const tones = [darken(col, 0.25), new THREE.Color(col), lighten(col, 0.25)];
+      for (let i = 0; i < 18; i++) {
         const dir = new THREE.Vector3((R() - 0.5) * 1.1, 1, (R() - 0.5) * 1.1).normalize();
-        q.setFromUnitVectors(up, dir);
+        q.setFromUnitVectors(upV, dir);
         const len = h * (0.5 + R() * 0.6);
-        m.compose(new THREE.Vector3((R() - 0.5) * 0.15, 0, (R() - 0.5) * 0.15), q, new THREE.Vector3(len * 1.4, len, len));
+        m.compose(new THREE.Vector3((R() - 0.5) * 0.15, 0, (R() - 0.5) * 0.15), q, new THREE.Vector3(len * 1.6, len, len));
         inst.setMatrixAt(i, m);
         inst.setColorAt(i, tones[i % 3]);
       }
@@ -196,17 +236,17 @@ export function buildPlant(p: Plant): THREE.Group {
       break;
     }
     case 'rock': {
-      const rock = mesh(rockGeo(p.id), col, true);
+      const rock = mesh(rockGeo(p.id), col, { flat: true });
       const w = h * (0.8 + R() * 0.5);
       rock.scale.set(w, h * 0.7, w * (0.7 + R() * 0.3));
       rock.position.y = h * 0.3;
       g.add(rock);
-      const moss = mesh(rockGeo(p.id), '#A9C94A', true);
-      moss.scale.set(w * 0.86, h * 0.3, w * (0.62 + R() * 0.2));
-      moss.position.y = h * 0.62;
+      const moss = mesh(ballGeo(), '#A9C94A');
+      moss.scale.set(w * 0.7, h * 0.12, w * 0.55);
+      moss.position.y = h * 0.72;
       g.add(moss);
       for (let k = 0; k < 3; k++) {
-        const pb = mesh(geo('pebble', () => facet(new THREE.DodecahedronGeometry(1, 0))), darken(col, 0.15), true);
+        const pb = mesh(geo('pebble', () => facet(new THREE.DodecahedronGeometry(1, 0))), darken(col, 0.15), { flat: true });
         pb.scale.setScalar(0.06 + R() * 0.07);
         const a = R() * Math.PI * 2;
         pb.position.set(Math.cos(a) * w * 0.95, 0.04, Math.sin(a) * w * 0.95);
@@ -218,8 +258,79 @@ export function buildPlant(p: Plant): THREE.Group {
   g.scale.multiplyScalar(SCALE);
   g.rotation.y = R() * Math.PI * 2;
   g.userData.plantId = p.id;
-  g.traverse((o) => { o.userData.plantId = p.id; });
+  g.traverse((o) => { o.userData.plantId = p.id; o.castShadow = true; });
   return g;
+}
+
+/** One tier of a stylised pine: a cone whose hem droops in soft scallops. Unit size, base at y=0. */
+function pineTier(top: boolean) {
+  const g = new THREE.ConeGeometry(1, 1, 36, 3, false);
+  g.translate(0, 0.5, 0);
+  const p = g.attributes.position as THREE.BufferAttribute;
+  for (let i = 0; i < p.count; i++) {
+    const x = p.getX(i), y = p.getY(i), z = p.getZ(i);
+    if (y < 0.02) {
+      const a = Math.atan2(z, x), scallop = Math.abs(Math.sin(a * (top ? 3 : 4)));
+      p.setXYZ(i, x * (1 + scallop * 0.08), y - (1 - scallop) * 0.18, z * (1 + scallop * 0.08));
+    }
+  }
+  if (top) for (let i = 0; i < p.count; i++) p.setX(i, p.getX(i) * (1 - p.getY(i) * 0.35)); // a slimmer, pointier top
+  g.computeVertexNormals();
+  return g;
+}
+
+/** A heart-shaped aroid leaf; with `split`, a monstera with notches cut in from the edge and a few holes. Lies along +Z. */
+function aroidLeaf(split: boolean) {
+  const outline: THREE.Vector2[] = [];
+  const N = 120;
+  for (let i = 0; i <= N; i++) {
+    const t = (i / N) * Math.PI * 2;
+    // heart: lobes at the base (y ~ 0), point at the tip (y ~ 1.1)
+    let x = 0.55 * Math.sin(t) * (1 - 0.15 * Math.cos(t));
+    let y = 0.55 - 0.55 * Math.cos(t) + 0.12 * Math.cos(2 * t) - 0.12;
+    if (split && Math.abs(x) > 0.12) {
+      const ang = Math.atan2(y - 0.5, x), cut = Math.cos(ang * 7);
+      if (cut > 0.75) { x *= 0.35; y = 0.5 + (y - 0.5) * 0.6; }
+    }
+    outline.push(new THREE.Vector2(x, y));
+  }
+  const s = new THREE.Shape(outline);
+  if (split) {
+    for (const [hx, hy] of [[0.18, 0.45], [-0.2, 0.6], [0.16, 0.78]]) {
+      const hole = new THREE.Path();
+      hole.absellipse(hx, hy, 0.035, 0.06, 0, Math.PI * 2, false, 0.4);
+      s.holes.push(hole);
+    }
+  }
+  // notch at the stem
+  const g = new THREE.ExtrudeGeometry(s, { depth: 0.005, bevelEnabled: true, bevelThickness: 0.02, bevelSize: 0.015, bevelSegments: 2, curveSegments: 8 });
+  curl(g, 0.35);
+  // texture coordinates: map the leaf's own x/y into 0..1 for the vein texture
+  const uv = g.attributes.uv as THREE.BufferAttribute, pos = g.attributes.position as THREE.BufferAttribute;
+  for (let i = 0; i < uv.count; i++) uv.setXY(i, pos.getX(i) + 0.5, pos.getY(i) / 1.15);
+  g.rotateX(Math.PI / 2);
+  g.computeVertexNormals();
+  return g;
+}
+
+let veins: THREE.CanvasTexture | null = null;
+/** Pale veins over a slightly darker leaf; the material colour tints it. */
+function veinTexture() {
+  if (veins) return veins;
+  const S = 256, cv = document.createElement('canvas');
+  cv.width = cv.height = S;
+  const c = cv.getContext('2d')!;
+  c.fillStyle = '#c9c9c9'; c.fillRect(0, 0, S, S);
+  c.strokeStyle = '#ffffff'; c.lineCap = 'round';
+  c.lineWidth = 5; c.beginPath(); c.moveTo(S / 2, S); c.lineTo(S / 2, 8); c.stroke();
+  c.lineWidth = 2.5;
+  for (let i = 1; i < 8; i++) {
+    const y = S - i * (S / 8.5);
+    for (const d of [-1, 1]) { c.beginPath(); c.moveTo(S / 2, y); c.quadraticCurveTo(S / 2 + d * S * 0.22, y - 14, S / 2 + d * S * 0.46, y - 38); c.stroke(); }
+  }
+  veins = new THREE.CanvasTexture(cv);
+  veins.colorSpace = THREE.SRGBColorSpace;
+  return veins;
 }
 
 function bladeGeo() {
@@ -232,33 +343,13 @@ function bladeGeo() {
   return g;
 }
 
-/** A heart-ish leaf with notches cut in from both edges. Lies flat, tip along -Z. */
-function monsteraLeaf() {
-  const s = new THREE.Shape();
-  const pts: [number, number][] = [];
-  const N = 40;
-  for (let i = 0; i <= N; i++) {
-    const t = (i / N) * Math.PI * 2;
-    let x = Math.sin(t) * 0.5, y = -Math.cos(t) * 0.55 - 0.45;
-    if (Math.abs(x) > 0.15) {
-      const band = Math.floor(((y + 1) / 1) * 4);
-      if (band >= 1 && band <= 3 && i % 3 === 0) { x *= 0.55; y += 0.02; }
-    }
-    pts.push([x, y]);
-  }
-  pts.forEach(([x, y], i) => (i ? s.lineTo(x, y) : s.moveTo(x, y)));
-  const g = new THREE.ShapeGeometry(s, 2);
-  g.rotateX(-Math.PI / 2);
-  return g;
-}
-
 const rockGeos = new Map<number, THREE.BufferGeometry>();
 function rockGeo(seed: number) {
   let g = rockGeos.get(seed);
   if (g) return g;
   const R = rng(seed * 31 + 5);
-  g = new THREE.DodecahedronGeometry(1, 0);
-  const pos = g.attributes.position as THREE.BufferAttribute;
+  const base = new THREE.DodecahedronGeometry(1, 0);
+  const pos = base.attributes.position as THREE.BufferAttribute;
   const jitter = new Map<string, number>(); // same corner, same push, so faces stay joined
   for (let i = 0; i < pos.count; i++) {
     const key = [pos.getX(i), pos.getY(i), pos.getZ(i)].map((v) => v.toFixed(3)).join();
@@ -266,7 +357,7 @@ function rockGeo(seed: number) {
     const k = jitter.get(key)!;
     pos.setXYZ(i, pos.getX(i) * k, Math.max(-0.6, pos.getY(i)) * k, pos.getZ(i) * k);
   }
-  g = facet(g);
+  g = facet(base);
   rockGeos.set(seed, g);
   return g;
 }

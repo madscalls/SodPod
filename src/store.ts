@@ -7,7 +7,7 @@ export interface State {
   sel: number | null;
   surface: SurfaceId;
   night: boolean;
-  tool: 'plant' | 'remove';
+  tool: 'view' | 'plant' | 'move' | 'remove';
   plantType: PlantType;
   plantColor: string;
   count: number;

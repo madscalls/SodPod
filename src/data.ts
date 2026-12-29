@@ -24,8 +24,11 @@ export interface Plant {
 }
 
 export type PlantType =
-  | 'daisy' | 'tulip' | 'lavender' | 'sunflower' | 'shrub'
-  | 'tree' | 'willow' | 'monstera' | 'tuft' | 'rock';
+  | 'daisy' | 'tulip' | 'lavender' | 'sunflower' | 'calla' | 'coneflower' | 'lilac' | 'freesia'
+  | 'daffodil' | 'lily' | 'lisianthus' | 'carnation' | 'marigold' | 'hydrangea' | 'hyacinth' | 'lilyvalley'
+  | 'succulent' | 'mushroom' | 'shrub' | 'tree' | 'pine' | 'willow' | 'monstera' | 'heartleaf' | 'tuft' | 'rock';
+
+export type PlantGroup = 'Flowers' | 'Foliage' | 'Trees' | 'Accents';
 
 export type SurfaceId = 'grass' | 'mulch' | 'soil' | 'gravel';
 
@@ -52,25 +55,44 @@ export const SURFACES: { id: SurfaceId; label: string; color: string; speck: [st
 ];
 
 /** h is the plant's rough height in feet. */
-export const PLANTS: { id: PlantType; label: string; h: number; color: string }[] = [
-  { id: 'daisy', label: 'Daisy', h: 1.6, color: '#F7F3EA' },
-  { id: 'tulip', label: 'Tulip', h: 1.4, color: '#E2574C' },
-  { id: 'lavender', label: 'Lavender', h: 1.8, color: '#9B7BD4' },
-  { id: 'sunflower', label: 'Sunflower', h: 3.4, color: '#F2C94C' },
-  { id: 'shrub', label: 'Shrub', h: 1.4, color: '#6E9A4A' },
-  { id: 'tree', label: 'Tree', h: 4, color: '#8DBA5A' },
-  { id: 'willow', label: 'Willow', h: 3.8, color: '#7CC25A' },
-  { id: 'monstera', label: 'Monstera', h: 1.9, color: '#3F8A5A' },
-  { id: 'tuft', label: 'Tall grass', h: 1.7, color: '#8DBA5A' },
-  { id: 'rock', label: 'Mossy rock', h: 1.2, color: '#8C8473' },
+export const PLANTS: { id: PlantType; label: string; h: number; color: string; group: PlantGroup }[] = [
+  { id: 'daisy', label: 'Daisy', h: 1.3, color: '#F7F3EA', group: 'Flowers' },
+  { id: 'tulip', label: 'Tulip', h: 1.2, color: '#8E4FB0', group: 'Flowers' },
+  { id: 'daffodil', label: 'Daffodil', h: 1.2, color: '#F5D547', group: 'Flowers' },
+  { id: 'lavender', label: 'Lavender', h: 1.4, color: '#A98BE0', group: 'Flowers' },
+  { id: 'sunflower', label: 'Sunflower', h: 2.8, color: '#F5C24C', group: 'Flowers' },
+  { id: 'calla', label: 'Calla lily', h: 1.5, color: '#9B3FA0', group: 'Flowers' },
+  { id: 'lily', label: 'Lily', h: 2, color: '#F2A5B8', group: 'Flowers' },
+  { id: 'coneflower', label: 'Coneflower', h: 2, color: '#E07AAE', group: 'Flowers' },
+  { id: 'lisianthus', label: 'Lisianthus', h: 1.5, color: '#B79BE0', group: 'Flowers' },
+  { id: 'carnation', label: 'Carnation', h: 1.4, color: '#F4A6C4', group: 'Flowers' },
+  { id: 'marigold', label: 'Marigold', h: 0.9, color: '#F5A623', group: 'Flowers' },
+  { id: 'freesia', label: 'Freesia', h: 1.3, color: '#F6EBB0', group: 'Flowers' },
+  { id: 'hyacinth', label: 'Hyacinth', h: 0.9, color: '#8F9BE6', group: 'Flowers' },
+  { id: 'lilyvalley', label: 'Lily of the valley', h: 0.8, color: '#FBFAF4', group: 'Flowers' },
+  { id: 'hydrangea', label: 'Hydrangea', h: 2.2, color: '#F2B6CF', group: 'Flowers' },
+  { id: 'lilac', label: 'Lilac', h: 2.8, color: '#B79BE0', group: 'Flowers' },
+  { id: 'monstera', label: 'Monstera', h: 1.8, color: '#3F8A5A', group: 'Foliage' },
+  { id: 'heartleaf', label: 'Heart leaf', h: 1.3, color: '#4E9A5C', group: 'Foliage' },
+  { id: 'succulent', label: 'Succulent', h: 0.55, color: '#8FC9A0', group: 'Foliage' },
+  { id: 'shrub', label: 'Shrub', h: 1.3, color: '#7DB060', group: 'Foliage' },
+  { id: 'tuft', label: 'Tall grass', h: 1.5, color: '#8DBA5A', group: 'Foliage' },
+  { id: 'tree', label: 'Cloud tree', h: 4, color: '#9CC75E', group: 'Trees' },
+  { id: 'pine', label: 'Pine', h: 4.2, color: '#8CC24A', group: 'Trees' },
+  { id: 'willow', label: 'Willow', h: 3.8, color: '#86C25E', group: 'Trees' },
+  { id: 'mushroom', label: 'Mushroom', h: 0.7, color: '#D9533F', group: 'Accents' },
+  { id: 'rock', label: 'Mossy rock', h: 1.1, color: '#9A9283', group: 'Accents' },
 ];
 
 export const SWATCHES: { color: string; name: string }[] = [
-  { color: '#E2574C', name: 'Poppy red' }, { color: '#F2C94C', name: 'Butter yellow' },
-  { color: '#9B7BD4', name: 'Lilac' }, { color: '#F7F3EA', name: 'Cream white' },
-  { color: '#EE8FB0', name: 'Pink' }, { color: '#6FA8DC', name: 'Sky blue' },
-  { color: '#6E9A4A', name: 'Leaf green' }, { color: '#8DBA5A', name: 'Moss green' },
-  { color: '#8C8473', name: 'Stone grey' }, { color: '#EB7A3E', name: 'Persimmon' },
+  { color: '#E2574C', name: 'Poppy red' }, { color: '#F2A07B', name: 'Peach' },
+  { color: '#F5C24C', name: 'Butter yellow' }, { color: '#EE8FB0', name: 'Pink' },
+  { color: '#B79BE0', name: 'Lilac' }, { color: '#6FA8DC', name: 'Sky blue' },
+  { color: '#F7F3EA', name: 'Cream white' }, { color: '#8FC9A0', name: 'Mint' },
+  { color: '#7DB060', name: 'Leaf green' }, { color: '#3F8A5A', name: 'Deep green' },
+  { color: '#9A9283', name: 'Stone grey' }, { color: '#D9533F', name: 'Toadstool red' },
+  { color: '#9B3FA0', name: 'Magenta' }, { color: '#8F9BE6', name: 'Periwinkle' },
+  { color: '#F5A623', name: 'Marigold orange' }, { color: '#F5D547', name: 'Daffodil yellow' },
 ];
 
 export function shapeName(s: BedShape): string {
